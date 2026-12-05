@@ -1,7 +1,42 @@
+use std::collections::HashSet;
 use std::fmt;
 
 use anyhow::{Context, Result, ensure};
 use portable_pty::CommandBuilder;
+use ssh2_config::{ParseRule, SshConfig};
+
+const ALIAS_PARSE_RULES: ParseRule =
+    ParseRule::ALLOW_UNKNOWN_FIELDS.union(ParseRule::ALLOW_UNSUPPORTED_FIELDS);
+
+pub(crate) fn config_aliases() -> Vec<String> {
+    SshConfig::parse_default_file(ALIAS_PARSE_RULES)
+        .map(|config| aliases(&config))
+        .unwrap_or_default()
+}
+
+fn aliases(config: &SshConfig) -> Vec<String> {
+    let mut seen = HashSet::new();
+    config
+        .get_hosts()
+        .iter()
+        .flat_map(|host| {
+            host.pattern.iter().filter_map(|entry| {
+                let alias = entry.pattern.as_str();
+                (!entry.negated && valid_hostname(alias) && host.intersects(alias)).then_some(alias)
+            })
+        })
+        .filter(|alias| seen.insert(alias.to_ascii_lowercase()))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn valid_hostname(host: &str) -> bool {
+    !host.is_empty()
+        && !host.starts_with('-')
+        && host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b".-_:[]%".contains(&byte))
+}
 
 pub(crate) struct Destination {
     host: String,
@@ -15,11 +50,7 @@ impl Destination {
             .split_once('@')
             .map_or((None, host), |(user, hostname)| (Some(user), hostname));
         ensure!(
-            !hostname.is_empty()
-                && !hostname.starts_with('-')
-                && hostname
-                    .bytes()
-                    .all(|byte| { byte.is_ascii_alphanumeric() || b".-_:[]%".contains(&byte) })
+            valid_hostname(hostname)
                 && user.is_none_or(|user| {
                     !user.is_empty()
                         && user
@@ -55,6 +86,26 @@ impl Destination {
         command.env("TERM", "xterm-256color");
         command
     }
+
+    pub(crate) fn sftp_command(&self) -> tokio::process::Command {
+        let mut command = tokio::process::Command::new("ssh");
+        command.args([
+            "-T",
+            "-s",
+            "-oBatchMode=yes",
+            "-oConnectTimeout=10",
+            "-oClearAllForwardings=yes",
+            "-oPermitLocalCommand=no",
+            "-oRemoteCommand=none",
+        ]);
+        if let Some(port) = self.port {
+            command.args(["-p", &port.to_string()]);
+        }
+        command.args(["--", &self.host, "sftp"]);
+        #[cfg(windows)]
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        command
+    }
 }
 
 impl fmt::Display for Destination {
@@ -69,7 +120,17 @@ impl fmt::Display for Destination {
 
 #[cfg(test)]
 mod tests {
-    use super::Destination;
+    use super::{ALIAS_PARSE_RULES, Destination, SshConfig, aliases};
+
+    #[test]
+    fn lists_config_aliases_without_defaults_or_negated_patterns() {
+        let mut config = b"Host *\n  User ops\nHost dev demo\n  Port 2222\nHost=dev staging !blocked *.internal\nHost ignored !ignored\nHost demo\n".as_slice();
+        let config = SshConfig::default()
+            .parse(&mut config, ALIAS_PARSE_RULES)
+            .unwrap();
+
+        assert_eq!(aliases(&config), ["dev", "demo", "staging"]);
+    }
 
     #[test]
     fn builds_ssh_arguments_and_keeps_port_optional() {
@@ -82,6 +143,19 @@ mod tests {
         );
         assert_eq!(alias.command().get_argv(), &["ssh", "-tt", "--", "dev-box"]);
         assert!(Destination::parse("ops@2001:db8::1", "").is_ok());
+    }
+
+    #[test]
+    fn opens_sftp_subsystem_with_the_selected_destination_and_port() {
+        let target = Destination::parse("test-host", "2222").unwrap();
+        let command = target.sftp_command();
+        let args: Vec<_> = command.as_std().get_args().collect();
+
+        assert!(args.contains(&std::ffi::OsStr::new("-s")));
+        assert_eq!(
+            &args[args.len() - 5..],
+            &["-p", "2222", "--", "test-host", "sftp"]
+        );
     }
 
     #[test]

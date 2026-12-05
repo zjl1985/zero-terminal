@@ -1,11 +1,12 @@
 use anyhow::Result;
 
-use crate::{ssh::Destination, terminal::Terminal};
+use crate::{files::RemoteFiles, ssh::Destination, terminal::Terminal};
 
 pub(crate) struct Session {
     pub(crate) id: usize,
     pub(crate) destination: Destination,
     pub(crate) terminal: Terminal,
+    pub(crate) files: RemoteFiles,
 }
 
 impl Session {
@@ -19,6 +20,7 @@ impl Session {
             id,
             destination,
             terminal,
+            files: RemoteFiles::default(),
         })
     }
 }

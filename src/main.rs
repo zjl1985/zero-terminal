@@ -4,6 +4,7 @@
 )]
 
 mod app;
+mod files;
 mod session;
 mod ssh;
 mod terminal;

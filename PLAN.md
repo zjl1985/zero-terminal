@@ -4,6 +4,7 @@
 
 - Use Rust and CPUI for a native desktop window. Verify local behavior on macOS and build and test the Windows x64 executable in GitHub Actions.
 - Put SSH sessions on the left and the active terminal in the center. Use a toolbar button to show or hide the remote Folder pane on the right.
+- List aliases from the user's OpenSSH configuration below the session list.
 - Run OpenSSH inside a pseudoterminal (PTY). Use ConPTY on Windows so authentication prompts, keystrokes, output, and resize events work through the same interface as macOS. Give each session its own process and screen.
 - Verify session switching, terminal input and output, and the Folder toggle. Create the public GitHub repository and push the first build with an English README.
 
