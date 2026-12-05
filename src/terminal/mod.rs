@@ -1,17 +1,18 @@
 mod pty;
 pub(crate) mod view;
 
+use std::io::Write;
 use std::num::NonZeroU16;
 use std::sync::mpsc::{TryRecvError, TrySendError};
 
 use anyhow::Result;
 use portable_pty::{CommandBuilder, PtySize};
-use vt100::{Parser, Screen};
+use vt100::{Callbacks, Parser, Screen};
 
 use self::pty::Pty;
 
 pub(crate) struct Terminal {
-    parser: Parser,
+    parser: Parser<DeviceReplies>,
     pty: Option<Pty>,
     input_error: Option<&'static str>,
 }
@@ -20,7 +21,12 @@ impl Terminal {
     pub(crate) fn spawn(command: CommandBuilder, wake: impl Fn() + Send + 'static) -> Result<Self> {
         let pty = Pty::spawn(command, PtySize::default(), wake)?;
         Ok(Self {
-            parser: Parser::new(Parser::DEFAULT_ROWS, Parser::DEFAULT_COLS, 2000),
+            parser: Parser::new_with_callbacks(
+                Parser::DEFAULT_ROWS,
+                Parser::DEFAULT_COLS,
+                2000,
+                DeviceReplies::default(),
+            ),
             pty: Some(pty),
             input_error: None,
         })
@@ -31,6 +37,13 @@ impl Terminal {
             return false;
         };
         for _ in 0..32 {
+            let reply = &mut self.parser.callbacks_mut().bytes;
+            if !reply.is_empty()
+                && let Err(TrySendError::Full(bytes)) = pty.input.try_send(std::mem::take(reply))
+            {
+                *reply = bytes;
+                return true;
+            }
             match pty.output.try_recv() {
                 Ok(bytes) => self.parser.process(&bytes),
                 Err(TryRecvError::Empty) => return false,
@@ -88,12 +101,53 @@ impl Terminal {
     }
 }
 
+#[derive(Default)]
+struct DeviceReplies {
+    bytes: Vec<u8>,
+}
+
+impl Callbacks for DeviceReplies {
+    fn unhandled_csi(
+        &mut self,
+        screen: &mut Screen,
+        first: Option<u8>,
+        second: Option<u8>,
+        params: &[&[u16]],
+        command: char,
+    ) {
+        // ConPTY waits for this cursor report before it starts processing input.
+        if (first, second, command) == (None, None, 'n') && params == [&[6][..]] {
+            let (row, col) = screen.cursor_position();
+            let (_, cols) = screen.size();
+            let _ = write!(
+                self.bytes,
+                "\x1b[{};{}R",
+                row + 1,
+                (col + 1).min(cols.get())
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant};
 
     use super::*;
+
+    #[test]
+    fn replies_to_cursor_query_split_across_reads() {
+        let mut parser = Parser::new_with_callbacks(
+            Parser::DEFAULT_ROWS,
+            Parser::DEFAULT_COLS,
+            0,
+            DeviceReplies::default(),
+        );
+        parser.process(b"\x1b[2;12H\x1b[6");
+        parser.process(b"n");
+        assert_eq!(parser.callbacks().bytes, b"\x1b[2;12R");
+    }
 
     fn echo_command() -> CommandBuilder {
         if cfg!(windows) {
@@ -135,7 +189,12 @@ mod tests {
             }
             wake_rx
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                .unwrap();
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "Waiting for PTY output failed ({error}). Sent input: {sent}. Screen: {:?}",
+                        terminal.screen().contents()
+                    );
+                });
         }
     }
 }
