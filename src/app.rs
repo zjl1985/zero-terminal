@@ -13,6 +13,7 @@ pub(crate) struct Workspace {
     host: String,
     port: String,
     connect_error: Option<String>,
+    sessions_open: bool,
     folder_open: bool,
     focus_requested: bool,
 }
@@ -27,6 +28,7 @@ impl Default for Workspace {
             host: String::new(),
             port: String::new(),
             connect_error: None,
+            sessions_open: true,
             folder_open: true,
             focus_requested: true,
         }
@@ -54,14 +56,23 @@ impl App for Workspace {
             .gap(PANE_GAP)
             .bg(colors.background)
             .children(|ui| {
-                self.session_list(ui, header_height, sidebar_inset);
-                ui.column()
-                    .fill()
-                    .bg(theme::terminal_background(colors))
-                    .rounded(PANE_RADIUS)
-                    .border(1, colors.border.alpha(0.65))
-                    .overflow_hidden()
-                    .children(|ui| self.main_pane(ui, header_height));
+                if self.sessions_open {
+                    self.session_list(ui, header_height, sidebar_inset);
+                }
+                let terminal_inset = if self.sessions_open {
+                    8.0
+                } else {
+                    sidebar_inset
+                };
+                ui.key("terminal-pane", |ui| {
+                    ui.column()
+                        .fill()
+                        .bg(theme::terminal_background(colors))
+                        .rounded(PANE_RADIUS)
+                        .border(1, colors.border.alpha(0.65))
+                        .overflow_hidden()
+                        .children(|ui| self.main_pane(ui, header_height, terminal_inset));
+                });
                 if self.folder_open {
                     let session = self
                         .sessions
@@ -163,7 +174,7 @@ impl Workspace {
         self.focus_requested |= self.active != previous;
     }
 
-    fn main_pane(&mut self, ui: &mut Ui<'_>, header_height: f32) {
+    fn main_pane(&mut self, ui: &mut Ui<'_>, header_height: f32, left_inset: f32) {
         let index = self
             .sessions
             .iter()
@@ -174,11 +185,27 @@ impl Workspace {
             .row()
             .w_fill()
             .h(header_height)
-            .px(8)
+            .pl(left_inset)
+            .pr(8)
             .gap(9)
             .items_center()
             .drag_window()
             .children(|ui| {
+                let sessions_tip = if self.sessions_open {
+                    "Hide sessions"
+                } else {
+                    "Show sessions"
+                };
+                if ui
+                    .toggle(&mut self.sessions_open, "Sessions")
+                    .small()
+                    .icon(IconName::Sidebar)
+                    .icon_only()
+                    .tooltip(sessions_tip)
+                    .changed()
+                {
+                    ui.request_repaint();
+                }
                 let close = if let Some(session) = session {
                     ui.row()
                         .max_w(244)

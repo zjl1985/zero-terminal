@@ -1,6 +1,6 @@
 # Zero Terminal
 
-Zero Terminal is a native desktop SSH client built with Rust and CPUI. The left pane lists your SSH sessions, the center shows the active terminal, and **Files** shows or hides the right pane. The workspace follows your system's light or dark appearance.
+Zero Terminal is a native desktop SSH client built with Rust and CPUI. The terminal toolbar has a **Sessions** icon on the left and a **Files** button on the right. Each toggles its own sidebar. Hide both to give the terminal the full workspace. The workspace follows your system's light or dark appearance.
 
 Zero Terminal supports multiple live SSH sessions, terminal input and output, scrollback, and remote folder browsing over SFTP.
 
