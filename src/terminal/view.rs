@@ -17,7 +17,12 @@ const ANSI_LIGHT: [u32; 16] = [
     0xc7475c, 0x407d59, 0x946407, 0x4c64a9, 0x9254a3, 0x347586, 0xffffff,
 ];
 
-pub(crate) fn show(ui: &mut Ui<'_>, terminal: &mut Terminal, focus_requested: &mut bool) {
+pub(crate) fn show(
+    ui: &mut Ui<'_>,
+    terminal: &mut Terminal,
+    focus_requested: &mut bool,
+    resize_terminal: bool,
+) {
     let running = terminal.is_running();
     let response = ui
         .canvas(Sizing::FILL, Sizing::FILL)
@@ -27,7 +32,7 @@ pub(crate) fn show(ui: &mut Ui<'_>, terminal: &mut Terminal, focus_requested: &m
         .paint(|painter| {
             let (width, height) = painter.size();
             let cell_width = painter.measure(FONT, "M").max(1.0);
-            if width > PADDING * 2.0 && height > PADDING * 2.0 {
+            if resize_terminal && width > PADDING * 2.0 && height > PADDING * 2.0 {
                 let rows = cells_that_fit(height, LINE_HEIGHT);
                 let cols = cells_that_fit(width, cell_width);
                 terminal.resize(rows, cols);

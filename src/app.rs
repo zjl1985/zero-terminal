@@ -1,9 +1,11 @@
-use cpui::{App, IconName, Ui};
+use cpui::{App, IconName, Motion, Ui};
 
 use crate::{session::Session, ssh, terminal, theme};
 
 const PANE_GAP: f32 = 5.0;
 const PANE_RADIUS: f32 = 9.0;
+const SESSIONS_WIDTH: f32 = 216.0;
+const FILES_WIDTH: f32 = 232.0;
 
 pub(crate) struct Workspace {
     sessions: Vec<Session>,
@@ -15,6 +17,7 @@ pub(crate) struct Workspace {
     connect_error: Option<String>,
     sessions_open: bool,
     folder_open: bool,
+    panes_settled: bool,
     focus_requested: bool,
 }
 
@@ -30,6 +33,7 @@ impl Default for Workspace {
             connect_error: None,
             sessions_open: true,
             folder_open: true,
+            panes_settled: true,
             focus_requested: true,
         }
     }
@@ -48,22 +52,37 @@ impl App for Workspace {
         let header_height = insets.height.max(32.0);
         let top_gap = if insets.height > 0.0 { 3.0 } else { PANE_GAP };
         let sidebar_inset = (insets.left + 6.0 - PANE_GAP).max(12.0);
+        let motion = Motion::new(0.22).cubic_bezier(0.22, 0.0, 0.16, 1.0);
+        let sessions_target = if self.sessions_open { 1.0 } else { 0.0 };
+        let files_target = if self.folder_open { 1.0 } else { 0.0 };
+        let sessions = ui.animate_with("sessions-pane", sessions_target, motion);
+        let files = ui.animate_with("files-pane", files_target, motion);
+        let settled = sessions == sessions_target && files == files_target;
+        // The canvas sees the previous layout. Wait for the final pane widths before resizing it.
+        let resize_terminal = settled && self.panes_settled;
+        if settled && !self.panes_settled {
+            ui.request_repaint();
+        }
+        self.panes_settled = settled;
+
+        let sessions_width = SESSIONS_WIDTH * sessions;
+        let sessions_gap = PANE_GAP * sessions;
+        let terminal_inset = (sidebar_inset - sessions_width - sessions_gap).max(8.0);
         let colors = ui.theme();
         ui.row()
             .fill()
             .p(PANE_GAP)
             .pt(top_gap)
-            .gap(PANE_GAP)
             .bg(colors.background)
             .children(|ui| {
-                if self.sessions_open {
-                    self.session_list(ui, header_height, sidebar_inset);
+                if sessions_width > 0.0 {
+                    ui.row()
+                        .w(sessions_width)
+                        .h_fill()
+                        .overflow_hidden()
+                        .children(|ui| self.session_list(ui, header_height, sidebar_inset));
+                    ui.column().w(sessions_gap).children(|_| {});
                 }
-                let terminal_inset = if self.sessions_open {
-                    8.0
-                } else {
-                    sidebar_inset
-                };
                 ui.key("terminal-pane", |ui| {
                     ui.column()
                         .fill()
@@ -71,18 +90,27 @@ impl App for Workspace {
                         .rounded(PANE_RADIUS)
                         .border(1, colors.border.alpha(0.65))
                         .overflow_hidden()
-                        .children(|ui| self.main_pane(ui, header_height, terminal_inset));
+                        .children(|ui| {
+                            self.main_pane(ui, header_height, terminal_inset, resize_terminal)
+                        });
                 });
-                if self.folder_open {
+                if files > 0.0 {
+                    ui.column().w(PANE_GAP * files).children(|_| {});
                     let session = self
                         .sessions
                         .iter_mut()
                         .find(|session| Some(session.id) == self.active);
-                    folder_pane(
-                        ui,
-                        session.filter(|session| session.terminal.is_running()),
-                        header_height,
-                    );
+                    ui.row()
+                        .w(FILES_WIDTH * files)
+                        .h_fill()
+                        .overflow_hidden()
+                        .children(|ui| {
+                            folder_pane(
+                                ui,
+                                session.filter(|session| session.terminal.is_running()),
+                                header_height,
+                            );
+                        });
                 }
             });
     }
@@ -94,7 +122,8 @@ impl Workspace {
         let previous = self.active;
         let mut picked_host = None;
         ui.column()
-            .w(216)
+            .w(SESSIONS_WIDTH)
+            .min_w(SESSIONS_WIDTH)
             .h_fill()
             .bg_surface()
             .rounded(PANE_RADIUS)
@@ -174,7 +203,13 @@ impl Workspace {
         self.focus_requested |= self.active != previous;
     }
 
-    fn main_pane(&mut self, ui: &mut Ui<'_>, header_height: f32, left_inset: f32) {
+    fn main_pane(
+        &mut self,
+        ui: &mut Ui<'_>,
+        header_height: f32,
+        left_inset: f32,
+        resize_terminal: bool,
+    ) {
         let index = self
             .sessions
             .iter()
@@ -298,7 +333,12 @@ impl Workspace {
         } else {
             let session = &mut self.sessions[index];
             ui.key(session.id, |ui| {
-                terminal::view::show(ui, &mut session.terminal, &mut self.focus_requested)
+                terminal::view::show(
+                    ui,
+                    &mut session.terminal,
+                    &mut self.focus_requested,
+                    resize_terminal,
+                )
             });
         }
     }
@@ -396,7 +436,8 @@ fn files_title(ui: &mut Ui<'_>) {
 fn folder_pane(ui: &mut Ui<'_>, session: Option<&mut Session>, header_height: f32) {
     let border = ui.theme().border.alpha(0.65);
     ui.column()
-        .w(232)
+        .w(FILES_WIDTH)
+        .min_w(FILES_WIDTH)
         .h_fill()
         .bg_surface()
         .rounded(PANE_RADIUS)
