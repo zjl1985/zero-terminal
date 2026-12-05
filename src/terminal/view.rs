@@ -8,11 +8,13 @@ use super::Terminal;
 const FONT: Font = Font::mono(14.0);
 const LINE_HEIGHT: f32 = 20.0;
 const PADDING: f32 = 16.0;
-const BACKGROUND: Color = Color::hex(0x10151c);
-const FOREGROUND: Color = Color::hex(0xdce5ef);
-const ANSI_PALETTE: [u32; 16] = [
-    0x1c2633, 0xea7979, 0x86d6b2, 0xe7c487, 0x86a9e8, 0xcda0e5, 0x8bd5d6, 0xdce5ef, 0x646f7e,
-    0xff9999, 0xa6e4c5, 0xf4dca7, 0xa9c7ff, 0xe1b8f5, 0xaeebeb, 0xffffff,
+const ANSI_DARK: [u32; 16] = [
+    0x171a20, 0xe7878f, 0x93c8a2, 0xddbd82, 0x98adee, 0xc1a4de, 0x83bfcf, 0xdde2ee, 0x737f94,
+    0xf49da5, 0xb1dfbc, 0xeecf8f, 0xb4c6ff, 0xd9bae8, 0xa0d4e0, 0xffffff,
+];
+const ANSI_LIGHT: [u32; 16] = [
+    0x232b38, 0xa9344a, 0x346548, 0x855b0d, 0x36569f, 0x794992, 0x266575, 0xebedf5, 0x65718c,
+    0xc7475c, 0x407d59, 0x946407, 0x4c64a9, 0x9254a3, 0x347586, 0xffffff,
 ];
 
 pub(crate) fn show(ui: &mut Ui<'_>, terminal: &mut Terminal, focus_requested: &mut bool) {
@@ -91,9 +93,13 @@ fn cells_that_fit(area: f32, cell: f32) -> NonZeroU16 {
 }
 
 fn paint_screen(painter: &mut Painter<'_>, screen: &Screen, cell_width: f32, running: bool) {
-    let (width, height) = painter.size();
-    painter.rect(Rect::new(0.0, 0.0, width, height), BACKGROUND);
-    painter.opaque();
+    let theme = *painter.theme();
+    let background = crate::theme::terminal_background(theme);
+    let palette = if theme.is_dark() {
+        &ANSI_DARK
+    } else {
+        &ANSI_LIGHT
+    };
     let (rows, cols) = screen.size();
     for row in 0..rows.get() {
         let y = PADDING + f32::from(row) * LINE_HEIGHT;
@@ -110,12 +116,12 @@ fn paint_screen(painter: &mut Painter<'_>, screen: &Screen, cell_width: f32, run
             } else {
                 cell_width
             };
-            let mut fg = terminal_color(cell.fgcolor(), FOREGROUND);
-            let mut bg = terminal_color(cell.bgcolor(), BACKGROUND);
+            let mut fg = terminal_color(cell.fgcolor(), theme.foreground, palette);
+            let mut bg = terminal_color(cell.bgcolor(), background, palette);
             if cell.inverse() {
                 std::mem::swap(&mut fg, &mut bg);
             }
-            if bg != BACKGROUND {
+            if bg != background {
                 painter.rect(Rect::new(x, y, width, LINE_HEIGHT), bg);
             }
             if cell.has_contents() {
@@ -139,11 +145,11 @@ fn paint_screen(painter: &mut Painter<'_>, screen: &Screen, cell_width: f32, run
     }
 }
 
-fn terminal_color(color: vt100::Color, default: Color) -> Color {
+fn terminal_color(color: vt100::Color, default: Color, palette: &[u32; 16]) -> Color {
     match color {
         vt100::Color::Default => default,
         vt100::Color::Rgb(r, g, b) => rgb(r, g, b),
-        vt100::Color::Idx(index @ 0..=15) => Color::hex(ANSI_PALETTE[usize::from(index)]),
+        vt100::Color::Idx(index @ 0..=15) => Color::hex(palette[usize::from(index)]),
         vt100::Color::Idx(index @ 16..=231) => {
             let index = index - 16;
             let step = [0, 95, 135, 175, 215, 255];

@@ -1,6 +1,6 @@
 # Zero Terminal
 
-Zero Terminal is a native desktop SSH client built with Rust and CPUI. The left pane lists your SSH sessions, the center shows the active terminal, and the **Folder** button shows or hides the right pane.
+Zero Terminal is a native desktop SSH client built with Rust and CPUI. The left pane lists your SSH sessions, the center shows the active terminal, and **Files** shows or hides the right pane. The workspace follows your system's light or dark appearance.
 
 Zero Terminal supports multiple live SSH sessions, terminal input and output, scrollback, and remote folder browsing over SFTP.
 
@@ -25,13 +25,13 @@ Use macOS 13 or later with stable Rust and Xcode Command Line Tools. Run `cargo 
 
 ## Connect
 
-**SSH Hosts** lists aliases from your OpenSSH configuration when the app starts. Select an alias to fill **Host**, or use **New** to enter a hostname or `user@hostname`. Leave **Port** empty to use your existing configuration or supply a port to override it. Select **Connect** and answer any OpenSSH prompts in the terminal. Select a session on the left to switch back to it.
+**SSH Hosts** lists aliases from your OpenSSH configuration when the app starts. Select an alias to fill **Host**, or use the **+** button beside **Sessions** to enter a hostname or `user@hostname`. Leave **Port** empty to use your existing configuration or supply a port to override it. Select **Connect** and answer any OpenSSH prompts in the terminal. Select a session on the left to switch back to it.
 
 Zero Terminal launches your system `ssh` inside a pseudoterminal. OpenSSH uses your usual configuration, keys, agent, and known hosts.
 
 ## Browse remote files
 
-With an SSH session open, show **Folder** and select **Browse files** to open the remote home directory. Select a folder to go into it, or use **Up** to return to its parent. Each session keeps its own current folder when you switch sessions or hide the pane.
+With an SSH session open, show **Files** and select **Browse files** to open the remote home directory. Select a folder to go into it, or use the up arrow to return to its parent. Each session keeps its own current folder when you switch sessions or hide the pane.
 
 The file pane uses OpenSSH with the selected host's configuration and key or agent authentication. Authenticate the host in the terminal first if OpenSSH asks you to verify its key.
 
