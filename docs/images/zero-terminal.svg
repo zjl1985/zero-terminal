@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">Zero Terminal</title>
+  <defs>
+    <linearGradient id="case" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#353e59"/>
+      <stop offset="1" stop-color="#151925"/>
+    </linearGradient>
+    <linearGradient id="glyph" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#d6dfff"/>
+      <stop offset="1" stop-color="#a1b4ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="5" y="5" width="118" height="118" rx="28" fill="url(#case)"/>
+  <rect x="5.75" y="5.75" width="116.5" height="116.5" rx="27.25" fill="none" stroke="#8392c6" stroke-opacity=".47" stroke-width="1.5"/>
+  <rect x="20" y="28" width="88" height="72" rx="14" fill="#1a2030" stroke="#6d7da9" stroke-opacity=".45"/>
+  <path d="M57 43c-9 0-16 7-16 17v9c0 10 7 17 16 17s16-7 16-17v-9c0-10-7-17-16-17Z" fill="none" stroke="url(#glyph)" stroke-width="7"/>
+  <path d="m46 75 22-22" fill="none" stroke="#b7c6ff" stroke-linecap="round" stroke-width="4"/>
+  <path d="M85 86h9" stroke="#a1b4ff" stroke-linecap="round" stroke-width="6"/>
+</svg>

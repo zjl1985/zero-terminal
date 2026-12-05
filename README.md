@@ -1,8 +1,16 @@
-# Zero Terminal
+<p align="center">
+  <img src="docs/images/zero-terminal.svg" width="96" height="96" alt="Zero Terminal icon">
+</p>
 
-Zero Terminal is a native desktop SSH client built with Rust and CPUI. The terminal toolbar has a **Sessions** icon on the left and a **Files** button on the right. Each sidebar slides open and closed independently. Hide both to give the terminal the full workspace. The workspace follows your system's light or dark appearance.
+<h1 align="center">Zero Terminal</h1>
 
-Zero Terminal supports multiple live SSH sessions, terminal input and output, scrollback, and remote folder browsing over SFTP.
+<p align="center">A native SSH client for macOS and Windows · <strong>0.0.1</strong></p>
+
+![Zero Terminal with SSH sessions on the left, an active terminal in the center, and remote files on the right](docs/images/workspace.png)
+
+*Example workspace showing a staging session and its remote directory.*
+
+Zero Terminal uses Rust, CPUI, and your system OpenSSH client. It loads your saved SSH hosts, keeps multiple terminal sessions open, and lets you browse remote directories over SFTP. Use **Sessions** and **Files** in the terminal toolbar to collapse either sidebar. The workspace follows your system's light or dark appearance.
 
 ## Windows x64
 
