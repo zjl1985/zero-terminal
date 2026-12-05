@@ -1,0 +1,33 @@
+name: Windows x64
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Rust
+        run: rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --component rustfmt --component clippy
+      - name: Check formatting
+        run: cargo +stable fmt --all --check
+      - name: Lint
+        run: cargo +stable clippy --locked --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+      - name: Test
+        run: cargo +stable test --locked --target x86_64-pc-windows-msvc
+      - name: Build executable
+        run: cargo +stable build --locked --release --target x86_64-pc-windows-msvc
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zero-terminal-windows-x64
+          path: target/x86_64-pc-windows-msvc/release/zero-terminal.exe
+          if-no-files-found: error
