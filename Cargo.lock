@@ -3274,6 +3274,7 @@ dependencies = [
  "portable-pty",
  "russh-sftp",
  "ssh2-config",
+ "tempfile",
  "tokio",
  "vt100",
 ]

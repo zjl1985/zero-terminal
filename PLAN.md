@@ -13,9 +13,10 @@
 - Open an SFTP connection for the selected SSH destination using the same OpenSSH configuration.
 - Show the current path and directory entries. Support navigation, including the parent directory, and display loading, empty, and error states.
 - Keep each session's remote path when the user switches sessions or hides the Folder pane.
+- Download individual files with a local save dialog, transfer status, and cancellation.
 
 ## 3. Saved connections and transfers
 
 - Save connection names, hosts, and ports locally. Keep authentication with OpenSSH and the system SSH agent.
-- Add explicit upload and download actions with progress and cancellation.
+- Add upload actions with progress and cancellation.
 - Verify remote file browsing and transfers on Windows and macOS. Evaluate Linux support separately.

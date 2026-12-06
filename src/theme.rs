@@ -2,46 +2,58 @@ use cpui::{Color, Theme};
 
 pub(crate) fn light() -> Theme {
     Theme {
-        background: Color::hex(0xe7e9ee),
-        foreground: Color::hex(0x202632),
-        surface: Color::hex(0xf3f4f7),
-        muted: Color::hex(0xe3e8f5),
-        muted_foreground: Color::hex(0x5c6676),
-        border: Color::hex(0xdce0e8),
-        border_strong: Color::hex(0xbcc5d4),
-        secondary: Color::hex(0xe8ecf4),
-        accent_foreground: Color::hex(0xffffff),
+        background: Color::hex(0xe0ded7),
+        foreground: Color::hex(0x1d1c1a),
+        surface: Color::hex(0xebe9e2),
+        muted: Color::hex(0xdedad3),
+        muted_foreground: Color::hex(0x56544f),
+        border: Color::hex(0xcfccc4),
+        border_strong: Color::hex(0x7e7b72),
+        secondary: Color::hex(0xdedad3),
+        secondary_foreground: Color::hex(0x3f3c36),
+        accent_foreground: Color::hex(0xf6f4ed),
+        ring: Color::hex(0x716a5c).alpha(0.38),
+        success: Color::hex(0x45634b),
+        danger: Color::hex(0x944b3b),
+        tooltip: Color::hex(0xefede6),
+        tooltip_foreground: Color::hex(0x1d1c1a),
         row_height: 29.0,
         ..Theme::light()
             .compact()
             .with_radius(6)
-            .with_accent(Color::hex(0x465cb2))
+            .with_accent(Color::hex(0x262521))
     }
 }
 
 pub(crate) fn dark() -> Theme {
     Theme {
-        background: Color::hex(0x1b1d23),
-        foreground: Color::hex(0xe5e8ef),
-        surface: Color::hex(0x252830),
-        muted: Color::hex(0x343c52),
-        muted_foreground: Color::hex(0xa0a8b8),
-        border: Color::hex(0x343843),
-        border_strong: Color::hex(0x535d73),
-        secondary: Color::hex(0x303643),
-        accent_foreground: Color::hex(0x171e32),
+        background: Color::hex(0x0a0a09),
+        foreground: Color::hex(0xedebe5),
+        surface: Color::hex(0x1b1a18),
+        muted: Color::hex(0x343129),
+        muted_foreground: Color::hex(0xa3a199),
+        border: Color::hex(0x302e29),
+        border_strong: Color::hex(0x786f61),
+        secondary: Color::hex(0x25231f),
+        secondary_foreground: Color::hex(0xd4d2cb),
+        accent_foreground: Color::hex(0x1a1917),
+        ring: Color::hex(0xc3b18b).alpha(0.38),
+        success: Color::hex(0xc3ceb2),
+        danger: Color::hex(0xe8a898),
+        tooltip: Color::hex(0x24221e),
+        tooltip_foreground: Color::hex(0xedebe5),
         row_height: 29.0,
         ..Theme::dark()
             .compact()
             .with_radius(6)
-            .with_accent(Color::hex(0xa9bcf7))
+            .with_accent(Color::hex(0xded9ce))
     }
 }
 
 pub(crate) fn terminal_background(theme: Theme) -> Color {
     if theme.is_dark() {
-        Color::hex(0x21242b)
+        Color::hex(0x121211)
     } else {
-        Color::hex(0xfbfcfe)
+        Color::hex(0xf2f0e9)
     }
 }

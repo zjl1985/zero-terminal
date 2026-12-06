@@ -1,11 +1,25 @@
-use cpui::{App, IconName, Motion, Ui};
+use std::fmt::Display;
 
-use crate::{session::Session, ssh, terminal, theme};
+use cpui::{App, Button, Element, FileDialog, IconName, Motion, Ui};
+use russh_sftp::protocol::SftpString;
+
+use crate::{
+    files::{DownloadNotice, RemoteFiles},
+    session::Session,
+    ssh, terminal, theme,
+};
 
 const PANE_GAP: f32 = 5.0;
 const PANE_RADIUS: f32 = 9.0;
 const SESSIONS_WIDTH: f32 = 216.0;
 const FILES_WIDTH: f32 = 232.0;
+const DOWNLOAD_DIALOG: &str = "save-download";
+
+struct PendingDownload {
+    session_id: usize,
+    name: String,
+    remote: SftpString,
+}
 
 pub(crate) struct Workspace {
     sessions: Vec<Session>,
@@ -19,6 +33,7 @@ pub(crate) struct Workspace {
     folder_open: bool,
     panes_settled: bool,
     focus_requested: bool,
+    pending_download: Option<PendingDownload>,
 }
 
 impl Default for Workspace {
@@ -35,12 +50,14 @@ impl Default for Workspace {
             folder_open: true,
             panes_settled: true,
             focus_requested: true,
+            pending_download: None,
         }
     }
 }
 
 impl App for Workspace {
     fn ui(&mut self, ui: &mut Ui<'_>) {
+        self.handle_download_destination(ui);
         for session in &mut self.sessions {
             if session.terminal.update() {
                 ui.request_repaint();
@@ -69,7 +86,8 @@ impl App for Workspace {
         let sessions_gap = PANE_GAP * sessions;
         let terminal_inset = (sidebar_inset - sessions_width - sessions_gap).max(8.0);
         let colors = ui.theme();
-        ui.row()
+        let download = ui
+            .row()
             .fill()
             .p(PANE_GAP)
             .pt(top_gap)
@@ -96,6 +114,7 @@ impl App for Workspace {
                 });
                 if files > 0.0 {
                     ui.column().w(PANE_GAP * files).children(|_| {});
+                    let choosing_destination = self.pending_download.is_some();
                     let session = self
                         .sessions
                         .iter_mut()
@@ -109,14 +128,48 @@ impl App for Workspace {
                                 ui,
                                 session.filter(|session| session.terminal.is_running()),
                                 header_height,
-                            );
-                        });
+                                choosing_destination,
+                            )
+                        })
+                } else {
+                    None
                 }
             });
+
+        if let Some(download) = download {
+            let filename = suggested_download_name(&download.name);
+            self.pending_download = Some(download);
+            ui.show_file_dialog(
+                DOWNLOAD_DIALOG,
+                FileDialog::save_file()
+                    .title("Download file")
+                    .file_name(filename),
+            );
+        }
     }
 }
 
 impl Workspace {
+    fn handle_download_destination(&mut self, ui: &Ui<'_>) {
+        if let Some(paths) = ui.file_dialog_result(DOWNLOAD_DIALOG)
+            && let Some(download) = self.pending_download.take()
+            && let [local] = paths
+            && let Some(session) = self
+                .sessions
+                .iter_mut()
+                .find(|session| session.id == download.session_id)
+        {
+            let waker = ui.waker();
+            session.files.download(
+                &session.destination,
+                download.name,
+                download.remote,
+                local.clone(),
+                move || waker.wake(),
+            );
+        }
+    }
+
     fn session_list(&mut self, ui: &mut Ui<'_>, header_height: f32, left_inset: f32) {
         let border = ui.theme().border.alpha(0.65);
         let previous = self.active;
@@ -141,15 +194,7 @@ impl Workspace {
                     .children(|ui| {
                         ui.text("Sessions").font_semibold().truncate();
                         ui.spacer();
-                        if ui
-                            .button("New session")
-                            .small()
-                            .ghost()
-                            .icon(IconName::Plus)
-                            .icon_only()
-                            .tooltip("New session")
-                            .clicked()
-                        {
+                        if icon_button(ui, "New session", IconName::Plus).clicked() {
                             self.active = None;
                             self.host.clear();
                             self.port.clear();
@@ -172,8 +217,7 @@ impl Workspace {
                                 &session.destination,
                             )
                             .icon(IconName::Terminal)
-                            .when(!session.terminal.is_running(), |item| item.badge("Ended"))
-                            .tooltip(&session.destination);
+                            .when(!session.terminal.is_running(), |item| item.badge("Ended"));
                         });
                     }
                     if !self.hosts.is_empty() {
@@ -183,7 +227,6 @@ impl Workspace {
                             let selected = ui.key(("ssh-host", alias), |ui| {
                                 ui.sidebar_item(&mut selected_host, Some(alias.as_str()), alias)
                                     .icon(IconName::Server)
-                                    .tooltip(alias)
                                     .changed()
                             });
                             if selected {
@@ -254,17 +297,8 @@ impl Workspace {
                             ui.icon(IconName::Terminal)
                                 .size(14)
                                 .text_color(colors.accent);
-                            ui.text(&session.destination)
-                                .font_semibold()
-                                .truncate()
-                                .tooltip(&session.destination);
-                            ui.button("Close session")
-                                .small()
-                                .ghost()
-                                .icon(IconName::Close)
-                                .icon_only()
-                                .tooltip("Close session")
-                                .clicked()
+                            ui.text(&session.destination).font_semibold().truncate();
+                            icon_button(ui, "Close session", IconName::Close).clicked()
                         })
                 } else {
                     ui.icon(IconName::Terminal)
@@ -277,11 +311,7 @@ impl Workspace {
                 if let Some(session) = session {
                     let running = session.terminal.is_running();
                     let error = session.terminal.input_error();
-                    let status = error.unwrap_or(if running {
-                        "OpenSSH running"
-                    } else {
-                        "Session ended"
-                    });
+                    let status = error.unwrap_or(if running { "Running" } else { "Ended" });
                     let dot = if error.is_some() {
                         colors.danger
                     } else if running {
@@ -290,27 +320,12 @@ impl Workspace {
                         colors.muted_foreground
                     };
                     ui.column().size(6, 6).rounded(3).bg(dot).children(|_| {});
-                    ui.text(if error.is_some() {
-                        "Input error"
-                    } else if running {
-                        "Running"
-                    } else {
-                        "Ended"
-                    })
-                    .text_sm()
-                    .muted()
-                    .tooltip(status);
+                    ui.text(status).text_sm().muted().truncate();
                 }
-                let tip = if self.folder_open {
-                    "Hide remote files"
-                } else {
-                    "Show remote files"
-                };
                 if ui
                     .toggle(&mut self.folder_open, "Files")
                     .small()
                     .icon(IconName::PanelRight)
-                    .tooltip(tip)
                     .changed()
                 {
                     ui.request_repaint();
@@ -386,7 +401,6 @@ impl Workspace {
                                     ui.text_input(&mut self.port)
                                         .placeholder("Auto")
                                         .aria_label("Port")
-                                        .tooltip("Use the SSH config port when empty")
                                         .w_fill()
                                         .submitted()
                                 });
@@ -433,7 +447,39 @@ fn files_title(ui: &mut Ui<'_>) {
     ui.text("Remote files").font_semibold().truncate();
 }
 
-fn folder_pane(ui: &mut Ui<'_>, session: Option<&mut Session>, header_height: f32) {
+fn icon_button<'u, 'a>(
+    ui: &'u mut Ui<'a>,
+    label: impl Display,
+    icon: IconName,
+) -> Element<'u, 'a, Button> {
+    ui.button("")
+        .small()
+        .ghost()
+        .w(28)
+        .icon(icon)
+        .aria_label(label)
+}
+
+fn suggested_download_name(name: &str) -> String {
+    if cfg!(windows) {
+        let name = name.replace(['\\', '/', ':', '*', '?', '"', '<', '>', '|'], "_");
+        let name = name.trim_end_matches(['.', ' ']);
+        if name.is_empty() {
+            "download".into()
+        } else {
+            name.into()
+        }
+    } else {
+        name.to_owned()
+    }
+}
+
+fn folder_pane(
+    ui: &mut Ui<'_>,
+    session: Option<&mut Session>,
+    header_height: f32,
+    choosing_destination: bool,
+) -> Option<PendingDownload> {
     let border = ui.theme().border.alpha(0.65);
     ui.column()
         .w(FILES_WIDTH)
@@ -457,18 +503,25 @@ fn folder_pane(ui: &mut Ui<'_>, session: Option<&mut Session>, header_height: f3
                 ui.column().px(12).py(11).children(|ui| {
                     ui.text("Connect to browse files.").muted().text_sm();
                 });
-                return;
+                return None;
             };
             ui.key(session.id, |ui| {
-                remote_directory(ui, session, header_height)
-            });
-        });
+                remote_directory(ui, session, header_height, choosing_destination)
+            })
+        })
 }
 
-fn remote_directory(ui: &mut Ui<'_>, session: &mut Session, header_height: f32) {
+fn remote_directory(
+    ui: &mut Ui<'_>,
+    session: &mut Session,
+    header_height: f32,
+    choosing_destination: bool,
+) -> Option<PendingDownload> {
     let files = &mut session.files;
     let loading = files.loading();
+    let can_download = !choosing_destination && !loading && files.downloading().is_none();
     let mut open = None;
+    let mut download = None;
 
     ui.row()
         .w_fill()
@@ -483,25 +536,13 @@ fn remote_directory(ui: &mut Ui<'_>, session: &mut Session, header_height: f32) 
             ui.spacer();
             if let Some(directory) = &files.directory {
                 let parent = directory.parent();
-                if ui
-                    .button("Up")
-                    .small()
-                    .ghost()
-                    .icon(IconName::ArrowUp)
-                    .icon_only()
-                    .tooltip("Parent directory")
+                if icon_button(ui, "Parent directory", IconName::ArrowUp)
                     .disabled(loading || parent.is_none())
                     .clicked()
                 {
                     open = parent;
                 }
-                if ui
-                    .button("Refresh")
-                    .small()
-                    .ghost()
-                    .icon(IconName::Refresh)
-                    .icon_only()
-                    .tooltip("Refresh directory")
+                if icon_button(ui, "Refresh directory", IconName::Refresh)
                     .disabled(loading)
                     .clicked()
                 {
@@ -520,12 +561,7 @@ fn remote_directory(ui: &mut Ui<'_>, session: &mut Session, header_height: f32) 
             .items_center()
             .bg(colors.background.mix(colors.surface, 0.45))
             .children(|ui| {
-                ui.text(&directory.path)
-                    .mono()
-                    .text_sm()
-                    .muted()
-                    .truncate()
-                    .tooltip(&directory.path);
+                ui.text(&directory.path).mono().text_sm().muted().truncate();
             });
         ui.separator();
     }
@@ -578,7 +614,6 @@ fn remote_directory(ui: &mut Ui<'_>, session: &mut Session, header_height: f32) 
                                 .sidebar_item(&mut selected, true, &entry.name)
                                 .icon(IconName::Folder)
                                 .disabled(loading)
-                                .tooltip(&entry.name)
                                 .changed()
                             {
                                 open = Some(entry.path.clone());
@@ -587,14 +622,29 @@ fn remote_directory(ui: &mut Ui<'_>, session: &mut Session, header_height: f32) 
                             ui.row()
                                 .w_fill()
                                 .h_fill()
-                                .px(8)
+                                .pl(8)
+                                .pr(4)
                                 .items_center()
                                 .gap(8)
                                 .children(|ui| {
                                     ui.icon(IconName::File)
                                         .size(14)
                                         .text_color(colors.muted_foreground);
-                                    ui.text(&entry.name).truncate().tooltip(&entry.name);
+                                    ui.text(&entry.name).w_fill().truncate();
+                                    if icon_button(
+                                        ui,
+                                        format_args!("Download {}", entry.name),
+                                        IconName::DownloadLine,
+                                    )
+                                    .disabled(!can_download)
+                                    .clicked()
+                                    {
+                                        download = Some(PendingDownload {
+                                            session_id: session.id,
+                                            name: entry.name.clone(),
+                                            remote: entry.path.clone(),
+                                        });
+                                    }
                                 });
                         }
                     });
@@ -602,9 +652,68 @@ fn remote_directory(ui: &mut Ui<'_>, session: &mut Session, header_height: f32) 
         });
     }
 
+    download_status(ui, files);
     if let Some(path) = open {
         let waker = ui.waker();
         files.open(&session.destination, path, move || waker.wake());
         ui.request_repaint();
+    }
+    download
+}
+
+fn download_status(ui: &mut Ui<'_>, files: &mut RemoteFiles) {
+    if let Some((name, can_cancel)) = files.downloading() {
+        ui.separator();
+        let cancel = ui
+            .row()
+            .w_fill()
+            .px(10)
+            .py(6)
+            .gap(6)
+            .items_center()
+            .children(|ui| {
+                let action = if can_cancel {
+                    "Downloading"
+                } else {
+                    "Canceling"
+                };
+                ui.text(format_args!("{action} {name}…"))
+                    .text_sm()
+                    .w_fill()
+                    .truncate();
+                ui.button("Cancel")
+                    .small()
+                    .ghost()
+                    .disabled(!can_cancel)
+                    .clicked()
+            });
+        if cancel {
+            files.cancel_download();
+            ui.request_repaint();
+        }
+    } else if let Some(notice) = &files.download_notice {
+        ui.separator();
+        let colors = ui.theme();
+        ui.column()
+            .w_fill()
+            .px(10)
+            .py(8)
+            .children(|ui| match notice {
+                DownloadNotice::Saved(path) => {
+                    let name = path
+                        .file_name()
+                        .unwrap_or(path.as_os_str())
+                        .to_string_lossy();
+                    ui.text(format_args!("Saved {name}")).text_sm().truncate();
+                }
+                DownloadNotice::Failed(error) => {
+                    ui.text(format_args!("Download failed. {error}"))
+                        .text_sm()
+                        .text_color(colors.danger);
+                }
+                DownloadNotice::Canceled => {
+                    ui.text("Download canceled").text_sm().muted();
+                }
+            });
     }
 }

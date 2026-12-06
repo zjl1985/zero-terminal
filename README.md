@@ -6,11 +6,14 @@
 
 <p align="center">A native SSH client for macOS and Windows · <strong>0.0.1</strong></p>
 
-![Zero Terminal with SSH sessions on the left, an active terminal in the center, and remote files on the right](docs/images/workspace.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/workspace.png">
+  <img src="docs/images/workspace-light.png" alt="Zero Terminal with SSH sessions on the left, an active terminal in the center, and remote files on the right">
+</picture>
 
 *Example workspace showing a staging session and its remote directory.*
 
-Zero Terminal uses Rust, CPUI, and your system OpenSSH client. It loads your saved SSH hosts, keeps multiple terminal sessions open, and lets you browse remote directories over SFTP. Use **Sessions** and **Files** in the terminal toolbar to collapse either sidebar. The workspace follows your system's light or dark appearance.
+Zero Terminal uses Rust, CPUI, and your system OpenSSH client. It loads your saved SSH hosts, keeps multiple terminal sessions open, and lets you browse directories and download files over SFTP. Use **Sessions** and **Files** in the terminal toolbar to collapse either sidebar. The workspace follows your system's light or dark appearance.
 
 ## Windows x64
 
@@ -39,7 +42,7 @@ Zero Terminal launches your system `ssh` inside a pseudoterminal. OpenSSH uses y
 
 ## Browse remote files
 
-With an SSH session open, show **Files** and select **Browse files** to open the remote home directory. Select a folder to go into it, or use the up arrow to return to its parent. Each session keeps its own current folder when you switch sessions or hide the pane.
+With an SSH session open, show **Files** and select **Browse files** to open the remote home directory. Select a folder to go into it, use the up arrow to return to its parent, or select the download arrow beside a file and choose where to save it. Each session keeps its own current folder when you switch sessions or hide the pane.
 
 The file pane uses OpenSSH with the selected host's configuration and key or agent authentication. Authenticate the host in the terminal first if OpenSSH asks you to verify its key.
 
@@ -48,7 +51,7 @@ The file pane uses OpenSSH with the selected host's configuration and key or age
 | Path | Responsibility |
 | --- | --- |
 | `src/app.rs` | CPUI workspace, connection form, and pane layout |
-| `src/files.rs` | Read-only SFTP directory requests and results |
+| `src/files.rs` | SFTP directory browsing and downloads |
 | `src/session.rs` | Per-session destination and terminal state |
 | `src/ssh.rs` | SSH config aliases, destination parsing, and OpenSSH arguments |
 | `src/terminal/mod.rs` | Terminal screen and scrollback |
