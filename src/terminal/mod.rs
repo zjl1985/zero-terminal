@@ -149,28 +149,48 @@ mod tests {
         assert_eq!(parser.callbacks().bytes, b"\x1b[2;12R");
     }
 
-    fn echo_command() -> CommandBuilder {
-        if cfg!(windows) {
-            let mut command = CommandBuilder::new("powershell.exe");
+    #[test]
+    fn terminal_runs_interactive_child_until_exit() {
+        #[cfg(windows)]
+        let command = {
+            let shell = crate::local_shell::available()
+                .into_iter()
+                .find(|shell| shell.label == "PowerShell")
+                .expect("PowerShell installed on the test machine");
+            let mut command = shell.command();
             command.args([
                 "-NoProfile", "-NonInteractive", "-Command",
                 "[Console]::WriteLine('PTY ready'); $line = [Console]::ReadLine(); [Console]::WriteLine('received:' + $line)",
             ]);
             command
-        } else {
-            let mut command = CommandBuilder::new("/bin/sh");
-            command.args([
-                "-c",
-                "printf 'PTY ready\\n'; read -r line; printf 'received:%s\\n' \"$line\"",
-            ]);
-            command
+        };
+        #[cfg(not(windows))]
+        let command = echo_shell(CommandBuilder::new("/bin/sh"));
+        check_terminal_echo(command);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn terminal_runs_installed_git_bash() {
+        if let Some(shell) = crate::local_shell::available()
+            .into_iter()
+            .find(|shell| shell.label == "Git Bash")
+        {
+            check_terminal_echo(echo_shell(shell.command()));
         }
     }
 
-    #[test]
-    fn terminal_runs_interactive_child_until_exit() {
+    fn echo_shell(mut command: CommandBuilder) -> CommandBuilder {
+        command.args([
+            "-c",
+            "printf 'PTY ready\\n'; read -r line; printf 'received:%s\\n' \"$line\"",
+        ]);
+        command
+    }
+
+    fn check_terminal_echo(command: CommandBuilder) {
         let (wake_tx, wake_rx) = channel();
-        let mut terminal = Terminal::spawn(echo_command(), move || {
+        let mut terminal = Terminal::spawn(command, move || {
             let _ = wake_tx.send(());
         })
         .unwrap();

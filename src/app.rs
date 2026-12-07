@@ -5,7 +5,8 @@ use russh_sftp::protocol::SftpString;
 
 use crate::{
     files::{DownloadNotice, RemoteFiles},
-    session::Session,
+    local_shell::{self, LocalShell},
+    session::{RemoteSession, Session, SessionKind},
     ssh, terminal, theme,
 };
 
@@ -26,9 +27,10 @@ pub(crate) struct Workspace {
     active: Option<usize>,
     next_id: usize,
     hosts: Vec<String>,
+    local_shells: Vec<LocalShell>,
     host: String,
     port: String,
-    connect_error: Option<String>,
+    session_error: Option<String>,
     sessions_open: bool,
     folder_open: bool,
     panes_settled: bool,
@@ -43,9 +45,10 @@ impl Default for Workspace {
             active: None,
             next_id: 1,
             hosts: ssh::config_aliases(),
+            local_shells: local_shell::available(),
             host: String::new(),
             port: String::new(),
-            connect_error: None,
+            session_error: None,
             sessions_open: true,
             folder_open: true,
             panes_settled: true,
@@ -62,7 +65,9 @@ impl App for Workspace {
             if session.terminal.update() {
                 ui.request_repaint();
             }
-            session.files.update();
+            if let SessionKind::Ssh(remote) = &mut session.kind {
+                remote.files.update();
+            }
         }
 
         let insets = ui.title_bar_insets();
@@ -115,22 +120,21 @@ impl App for Workspace {
                 if files > 0.0 {
                     ui.column().w(PANE_GAP * files).children(|_| {});
                     let choosing_destination = self.pending_download.is_some();
-                    let session = self
-                        .sessions
-                        .iter_mut()
-                        .find(|session| Some(session.id) == self.active);
+                    let remote = self.sessions.iter_mut().find_map(|session| {
+                        if Some(session.id) == self.active
+                            && session.terminal.is_running()
+                            && let SessionKind::Ssh(remote) = &mut session.kind
+                        {
+                            Some((session.id, remote.as_mut()))
+                        } else {
+                            None
+                        }
+                    });
                     ui.row()
                         .w(FILES_WIDTH * files)
                         .h_fill()
                         .overflow_hidden()
-                        .children(|ui| {
-                            folder_pane(
-                                ui,
-                                session.filter(|session| session.terminal.is_running()),
-                                header_height,
-                                choosing_destination,
-                            )
-                        })
+                        .children(|ui| folder_pane(ui, remote, header_height, choosing_destination))
                 } else {
                     None
                 }
@@ -158,10 +162,11 @@ impl Workspace {
                 .sessions
                 .iter_mut()
                 .find(|session| session.id == download.session_id)
+            && let SessionKind::Ssh(remote) = &mut session.kind
         {
             let waker = ui.waker();
-            session.files.download(
-                &session.destination,
+            remote.files.download(
+                &remote.destination,
                 download.name,
                 download.remote,
                 local.clone(),
@@ -198,7 +203,8 @@ impl Workspace {
                             self.active = None;
                             self.host.clear();
                             self.port.clear();
-                            self.connect_error = None;
+                            self.session_error = None;
+                            self.local_shells = local_shell::available();
                             self.focus_requested = true;
                         }
                     });
@@ -211,13 +217,9 @@ impl Workspace {
                     }
                     for session in &self.sessions {
                         ui.key(session.id, |ui| {
-                            ui.sidebar_item(
-                                &mut self.active,
-                                Some(session.id),
-                                &session.destination,
-                            )
-                            .icon(IconName::Terminal)
-                            .when(!session.terminal.is_running(), |item| item.badge("Ended"));
+                            ui.sidebar_item(&mut self.active, Some(session.id), &session.kind)
+                                .icon(IconName::Terminal)
+                                .when(!session.terminal.is_running(), |item| item.badge("Ended"));
                         });
                     }
                     if !self.hosts.is_empty() {
@@ -240,7 +242,7 @@ impl Workspace {
             self.active = None;
             self.host.clone_from(alias);
             self.port.clear();
-            self.connect_error = None;
+            self.session_error = None;
             self.focus_requested = true;
         }
         self.focus_requested |= self.active != previous;
@@ -297,7 +299,7 @@ impl Workspace {
                             ui.icon(IconName::Terminal)
                                 .size(14)
                                 .text_color(colors.accent);
-                            ui.text(&session.destination).font_semibold().truncate();
+                            ui.text(&session.kind).font_semibold().truncate();
                             icon_button(ui, "Close session", IconName::Close).clicked()
                         })
                 } else {
@@ -334,7 +336,7 @@ impl Workspace {
             });
         ui.separator();
         let Some(index) = index else {
-            self.connect_form(ui);
+            self.new_session(ui);
             return;
         };
         if close {
@@ -358,8 +360,9 @@ impl Workspace {
         }
     }
 
-    fn connect_form(&mut self, ui: &mut Ui<'_>) {
+    fn new_session(&mut self, ui: &mut Ui<'_>) {
         let colors = ui.theme();
+        let mut picked_shell = None;
         let submit = ui
             .column()
             .fill()
@@ -372,9 +375,10 @@ impl Workspace {
                         ui.icon(IconName::Terminal)
                             .size(18)
                             .text_color(colors.accent);
-                        ui.heading("New SSH session").text_size(18).font_semibold();
+                        ui.heading("New session").text_size(18).font_semibold();
                     });
-                    ui.column()
+                    let submit = ui
+                        .column()
                         .w_fill()
                         .p(13)
                         .gap(12)
@@ -406,38 +410,59 @@ impl Workspace {
                                 });
                                 from_host || from_port
                             });
-                            if let Some(error) = &self.connect_error {
-                                ui.text(error).text_sm().text_color(colors.danger);
-                            }
                             ui.row().w_fill().justify_end().children(|ui| {
                                 ui.button("Connect")
                                     .primary()
                                     .icon_end(IconName::ArrowRight)
                                     .clicked()
                             }) || from_input
-                        })
+                        });
+                    if !self.local_shells.is_empty() {
+                        ui.row().w_fill().gap(6).children(|ui| {
+                            for shell in &self.local_shells {
+                                if ui
+                                    .button(shell.label)
+                                    .small()
+                                    .outline()
+                                    .icon(IconName::Terminal)
+                                    .clicked()
+                                {
+                                    picked_shell = Some(shell);
+                                }
+                            }
+                        });
+                    }
+                    if let Some(error) = &self.session_error {
+                        ui.text(error).text_sm().text_color(colors.danger);
+                    }
+                    submit
                 })
             });
 
-        if submit {
-            let waker = ui.waker();
-            let session = ssh::Destination::parse(&self.host, &self.port).and_then(|destination| {
-                Session::connect(self.next_id, destination, move || waker.wake())
-            });
-            match session {
-                Ok(session) => {
-                    self.active = Some(session.id);
-                    self.sessions.push(session);
-                    self.host.clear();
-                    self.port.clear();
-                    self.connect_error = None;
-                    self.focus_requested = true;
-                    self.next_id += 1;
-                }
-                Err(error) => self.connect_error = Some(format!("{error:#}")),
-            }
-            ui.request_repaint();
+        if !submit && picked_shell.is_none() {
+            return;
         }
+        let waker = ui.waker();
+        let session = if let Some(shell) = picked_shell {
+            Session::local(self.next_id, shell, move || waker.wake())
+        } else {
+            ssh::Destination::parse(&self.host, &self.port).and_then(|destination| {
+                Session::connect(self.next_id, destination, move || waker.wake())
+            })
+        };
+        match session {
+            Ok(session) => {
+                self.active = Some(session.id);
+                self.sessions.push(session);
+                self.host.clear();
+                self.port.clear();
+                self.session_error = None;
+                self.focus_requested = true;
+                self.next_id += 1;
+            }
+            Err(error) => self.session_error = Some(format!("{error:#}")),
+        }
+        ui.request_repaint();
     }
 }
 
@@ -476,7 +501,7 @@ fn suggested_download_name(name: &str) -> String {
 
 fn folder_pane(
     ui: &mut Ui<'_>,
-    session: Option<&mut Session>,
+    remote: Option<(usize, &mut RemoteSession)>,
     header_height: f32,
     choosing_destination: bool,
 ) -> Option<PendingDownload> {
@@ -490,7 +515,7 @@ fn folder_pane(
         .border(1, border)
         .overflow_hidden()
         .children(|ui| {
-            let Some(session) = session else {
+            let Some((session_id, remote)) = remote else {
                 ui.row()
                     .w_fill()
                     .h(header_height)
@@ -501,23 +526,26 @@ fn folder_pane(
                     .children(files_title);
                 ui.separator();
                 ui.column().px(12).py(11).children(|ui| {
-                    ui.text("Connect to browse files.").muted().text_sm();
+                    ui.text("Open an SSH session to browse remote files.")
+                        .muted()
+                        .text_sm();
                 });
                 return None;
             };
-            ui.key(session.id, |ui| {
-                remote_directory(ui, session, header_height, choosing_destination)
+            ui.key(session_id, |ui| {
+                remote_directory(ui, session_id, remote, header_height, choosing_destination)
             })
         })
 }
 
 fn remote_directory(
     ui: &mut Ui<'_>,
-    session: &mut Session,
+    session_id: usize,
+    remote: &mut RemoteSession,
     header_height: f32,
     choosing_destination: bool,
 ) -> Option<PendingDownload> {
-    let files = &mut session.files;
+    let files = &mut remote.files;
     let loading = files.loading();
     let can_download = !choosing_destination && !loading && files.downloading().is_none();
     let mut open = None;
@@ -640,7 +668,7 @@ fn remote_directory(
                                     .clicked()
                                     {
                                         download = Some(PendingDownload {
-                                            session_id: session.id,
+                                            session_id,
                                             name: entry.name.clone(),
                                             remote: entry.path.clone(),
                                         });
@@ -655,7 +683,7 @@ fn remote_directory(
     download_status(ui, files);
     if let Some(path) = open {
         let waker = ui.waker();
-        files.open(&session.destination, path, move || waker.wake());
+        files.open(&remote.destination, path, move || waker.wake());
         ui.request_repaint();
     }
     download

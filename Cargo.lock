@@ -3277,6 +3277,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "vt100",
+ "winreg",
 ]
 
 [[package]]

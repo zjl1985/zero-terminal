@@ -1,12 +1,33 @@
-use anyhow::Result;
+use std::fmt;
 
-use crate::{files::RemoteFiles, ssh::Destination, terminal::Terminal};
+use anyhow::Result;
+use portable_pty::CommandBuilder;
+
+use crate::{files::RemoteFiles, local_shell::LocalShell, ssh::Destination, terminal::Terminal};
+
+pub(crate) enum SessionKind {
+    Ssh(Box<RemoteSession>),
+    Local(&'static str),
+}
+
+impl fmt::Display for SessionKind {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Ssh(remote) => remote.destination.fmt(formatter),
+            Self::Local(label) => formatter.write_str(label),
+        }
+    }
+}
+
+pub(crate) struct RemoteSession {
+    pub(crate) destination: Destination,
+    pub(crate) files: RemoteFiles,
+}
 
 pub(crate) struct Session {
     pub(crate) id: usize,
-    pub(crate) destination: Destination,
+    pub(crate) kind: SessionKind,
     pub(crate) terminal: Terminal,
-    pub(crate) files: RemoteFiles,
 }
 
 impl Session {
@@ -15,12 +36,29 @@ impl Session {
         destination: Destination,
         wake: impl Fn() + Send + 'static,
     ) -> Result<Self> {
-        let terminal = Terminal::spawn(destination.command(), wake)?;
-        Ok(Self {
-            id,
+        let command = destination.command();
+        let remote = RemoteSession {
             destination,
-            terminal,
             files: RemoteFiles::default(),
-        })
+        };
+        Self::start(id, SessionKind::Ssh(Box::new(remote)), command, wake)
+    }
+
+    pub(crate) fn local(
+        id: usize,
+        shell: &LocalShell,
+        wake: impl Fn() + Send + 'static,
+    ) -> Result<Self> {
+        Self::start(id, SessionKind::Local(shell.label), shell.command(), wake)
+    }
+
+    fn start(
+        id: usize,
+        kind: SessionKind,
+        command: CommandBuilder,
+        wake: impl Fn() + Send + 'static,
+    ) -> Result<Self> {
+        let terminal = Terminal::spawn(command, wake)?;
+        Ok(Self { id, kind, terminal })
     }
 }

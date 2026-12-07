@@ -3,7 +3,7 @@ name = "zero-terminal"
 version = "0.0.1"
 edition = "2024"
 rust-version = "1.89"
-description = "A native desktop SSH workspace built with CPUI"
+description = "A native desktop terminal and SSH workspace built with CPUI"
 repository = "https://github.com/zjl1985/zero-terminal"
 publish = false
 
@@ -16,3 +16,6 @@ ssh2-config = "0.9"
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "sync", "time"] }
 vt100 = "0.18.1"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.10"

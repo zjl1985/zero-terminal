@@ -5,6 +5,7 @@
 
 mod app;
 mod files;
+mod local_shell;
 mod session;
 mod ssh;
 mod terminal;
