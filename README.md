@@ -28,11 +28,13 @@ rustup target add x86_64-pc-windows-msvc
 cargo build --locked --release --target x86_64-pc-windows-msvc
 ```
 
-The executable is at `target\x86_64-pc-windows-msvc\release\zero-terminal.exe`.
+The executable is at `target\x86_64-pc-windows-msvc\release\zero-terminal.exe`. Unzip the workflow artifact into `dist` to keep it alongside the macOS app.
 
 ## macOS
 
 Use macOS 13 or later with stable Rust and Xcode Command Line Tools. Run `cargo run --locked` from the repository root.
+
+Run `./scripts/package-macos.sh` to build `dist/Zero Terminal.app` with the application icon.
 
 ## Open a local shell
 
